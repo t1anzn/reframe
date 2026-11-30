@@ -46,3 +46,34 @@ python scripts/check_device.py
 ```
 
 On Windows with an NVIDIA GPU this should print `cuda available: True`.
+
+## Usage
+
+### 1. Add your photos
+
+The `data/` folder isn't in the repo, so create it yourself and put your images in it:
+
+```
+data/
+  photos/
+    room_01.png
+    ...
+```
+
+Supported formats are `.jpg`, `.jpeg` and `.png`.
+
+### 2. Estimate depth
+
+```
+python scripts/01_depth.py
+```
+
+This runs every photo in `data/photos/` through Depth Anything V2 (Small). For each one it saves `outputs/<name>_depth.png` (a viewable depth map) and `outputs/<name>_depth.npy` (the raw values used by the next step). The model downloads automatically the first time.
+
+### 3. Warp to a new viewpoint
+
+```
+python scripts/02_warp.py
+```
+
+This moves the camera sideways using the depth map and shows the original image, the shifted image and a mask of the holes left behind. It currently uses `data/photos/room_01.png`. To use a different photo, change `name` at the top of the script; it must be a `.png` that you've already run step 2 on.

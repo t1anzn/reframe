@@ -4,7 +4,7 @@ from PIL import Image, ImageOps
 import cv2 
 
 # Test image name   
-name = "room_01"
+name = "person_02"
 
 # Load the image and preprocess it
 image = Image.open(f"./data/photos/{name}.png")
@@ -62,15 +62,20 @@ pixels_moved = col - col_new # pixels each point moved to the left
 print("near pixels moved:", pixels_moved[depth < 1.5].mean())
 print("far pixels moved:", pixels_moved[depth > 8].mean()) 
 
-# Round the new columns to whole pixels and keep only points that land inside the image
-col_dst = np.round(col_new).astype(int)
+# Draw each point into both whole columns either side of where it lands (floor and ceil) 
+# Rounding to a single column leaves 1-pixel cracks where neighbouring points spread apart
+col_dst = np.concatenate([np.floor(col_new), np.ceil(col_new)]).astype(int)  
+row_dst = np.concatenate([row, row]) 
+dist_dst = np.concatenate([point_z, point_z]) 
+colour_dst = np.concatenate([image, image]) 
+
 inside = (col_dst >= 0) & (col_dst < w) # keep only points that land inside the image
 
 # One entry per point that stays in view
-colours = image[inside] # colour of each point
+colours = colour_dst[inside] # colour of each point
 col_kept = col_dst[inside] # its new column
-row_kept = row[inside] # its row (rows do not change in a sideways shift)
-dist_kept = point_z[inside] # its distance from the camera
+row_kept = row_dst[inside] # its row (rows do not change in a sideways shift)
+dist_kept = dist_dst[inside] # its distance from the camera
 
 # Z-buffer: for every new pixel, remember the smallest distance that landed there
 zbuf = np.full((h, w), np.inf) # Initialize the z-buffer with infinity (no points have landed yet)
