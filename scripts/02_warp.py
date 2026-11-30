@@ -53,29 +53,51 @@ col_back = f * point_x / point_z + w / 2
 row_back = f * point_y / point_z + h / 2
 print("max error:", np.abs(col_back - col).max(), np.abs(row_back - row).max()) # expect near 0
 
-# Sideways shift: move the camera right by s (same units as depth)
-camera_shift = 0.1
-point_x_moved = point_x - camera_shift # every point is further left as seen from the moved camera
-col_new = f * point_x_moved / point_z + w / 2  # where the points end up in the new image
+#------
+# Orbit: the camera circles around a point in the scene (the pivot) while turning to keep facing it
 
-pixels_moved = col - col_new # pixels each point moved to the left
-print("near pixels moved:", pixels_moved[depth < 1.5].mean())
-print("far pixels moved:", pixels_moved[depth > 8].mean()) 
+# Pivot: a point straight ahead of the camera, at the subject's distance
+# Use the median depth of the centre of the image as a guess for where the subject is
+centre = depth[h // 3 : 2 * h // 3, w // 3 : 2 * w // 3]
+pivot_z = np.median(centre)
+print("pivot distance:", pivot_z)
 
-# Draw each point into both whole columns either side of where it lands (floor and ceil) 
-# Rounding to a single column leaves 1-pixel cracks where neighbouring points spread apart
-col_dst = np.concatenate([np.floor(col_new), np.ceil(col_new)]).astype(int)  
-row_dst = np.concatenate([row, row]) 
-dist_dst = np.concatenate([point_z, point_z]) 
-colour_dst = np.concatenate([image, image]) 
+orbit_deg = -10 # how far to orbit; positive = camera moves to the right around the subject
+a = np.radians(orbit_deg)
 
-inside = (col_dst >= 0) & (col_dst < w) # keep only points that land inside the image
+# Orbiting the camera is the same as spinning the whole scene the other way around the pivot.
+# Spin around the vertical (up-down) axis, so y stays the same and only x and z change.
+rel_z = point_z - pivot_z # distance of each point in front of (-) or behind (+) the pivot
+x_new = np.cos(a) * point_x + np.sin(a) * rel_z
+y_new = point_y
+z_new = pivot_z - np.sin(a) * point_x + np.cos(a) * rel_z # distance from the NEW camera
+
+# Project the moved points back to pixels (same formula as the identity test)
+# Rows change now too: points that got nearer spread away from the centre, farther ones squeeze in
+in_front = z_new > 0.01 # points at or behind the new camera can't be seen
+z_safe = np.where(in_front, z_new, 1.0) # avoid dividing by zero for those points (they're dropped later)
+col_new = f * x_new / z_safe + w / 2
+row_new = f * y_new / z_safe + h / 2
+
+# Draw each point into the 2x2 block of whole pixels around where it lands
+# (floor and ceil for both column and row). Rounding to a single pixel leaves 1-pixel cracks
+# where neighbouring points spread apart, and in an orbit they can spread up-down as well as sideways.
+col_lo, col_hi = np.floor(col_new), np.ceil(col_new)
+row_lo, row_hi = np.floor(row_new), np.ceil(row_new)
+col_dst = np.concatenate([col_lo, col_hi, col_lo, col_hi]).astype(int) # 4 copies of every point...
+row_dst = np.concatenate([row_lo, row_lo, row_hi, row_hi]).astype(int) # ...one for each corner of the 2x2 block
+dist_dst = np.concatenate([z_new] * 4) # all 4 copies are the same point, so same distance (from the NEW camera)
+colour_dst = np.concatenate([image] * 4) # and the same colour, shape (4h, w, 3)
+front_dst = np.concatenate([in_front] * 4)
+
+# Keep only copies that land inside the image and are in front of the camera
+inside = (col_dst >= 0) & (col_dst < w) & (row_dst >= 0) & (row_dst < h) & front_dst
 
 # One entry per point that stays in view
 colours = colour_dst[inside] # colour of each point
 col_kept = col_dst[inside] # its new column
-row_kept = row_dst[inside] # its row (rows do not change in a sideways shift)
-dist_kept = dist_dst[inside] # its distance from the camera
+row_kept = row_dst[inside] # its new row
+dist_kept = dist_dst[inside] # its distance from the new camera
 
 # Z-buffer: for every new pixel, remember the smallest distance that landed there
 zbuf = np.full((h, w), np.inf) # Initialize the z-buffer with infinity (no points have landed yet)
@@ -89,12 +111,33 @@ shifted[row_kept[win], col_kept[win]] = colours[win]
 
 hole = np.isinf(zbuf) # pixels where nothing landed
 
-# Plot the original image, the shifted image and the hole mask
-fig, ax = plt.subplots(1, 3, figsize=(15, 4))
+#------
+# Clean up the hole mask before inpainting
+# Pixels on the blurry depth edges get an in-between depth and land as stray dots inside the holes.
+# The inpainter would treat those dots as known pixels and smear their wrong colours around.
+hole_u8 = hole.astype(np.uint8) # OpenCV works on uint8 images, not True/False
+kernel = np.ones((7, 7), np.uint8)
+hole_clean = cv2.morphologyEx(hole_u8, cv2.MORPH_CLOSE, kernel) # closing: grow holes then shrink them back, swallowing small specks inside
+hole_clean = cv2.dilate(hole_clean, np.ones((3, 3), np.uint8), iterations=2) # grow holes a few pixels past their unreliable edges
+hole_clean = hole_clean.astype(bool)
+print("hole fraction:", hole.mean(), "-> cleaned:", hole_clean.mean())
+
+#------
+# Fill the holes with OpenCV's inpainting (classical, no neural net: a baseline to compare against later)
+# It fills each hole pixel from the known pixels around it, working inwards from the hole's edge.
+inpaint_radius = 5 # how many pixels around each hole pixel it looks at
+filled = cv2.inpaint(shifted, hole_clean.astype(np.uint8), inpaint_radius, cv2.INPAINT_TELEA)
+
+# Plot the original image, the shifted image, the raw hole mask, the cleaned hole mask and the filled result
+fig, ax = plt.subplots(1, 5, figsize=(25, 5))
 ax[0].imshow(image)
 ax[0].set_title("Original")
 ax[1].imshow(shifted)
-ax[1].set_title("Camera moved right")
+ax[1].set_title(f"Orbit {orbit_deg}°")
 ax[2].imshow(hole, cmap="gray")
 ax[2].set_title("Hole mask (white = hole)")
+ax[3].imshow(hole_clean, cmap="gray")
+ax[3].set_title("Cleaned hole mask")
+ax[4].imshow(filled)
+ax[4].set_title("Filled (cv2.inpaint)")
 plt.show()
