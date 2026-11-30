@@ -124,6 +124,7 @@ reframe/
   README.md
   requirements.txt
   reframe/              shared Python code (importable)
+    images.py           load photos the same way everywhere
     camera.py           backproject, orbit, project
     render.py           point splat / z-buffer render, hole mask + cleanup
     depth.py            depth model wrapper
@@ -147,8 +148,8 @@ reframe/
 | # | Milestone | Status |
 |---|---|---|
 | M0 | Depth estimation, orbit warp, hole mask cleanup, inpainting comparison (cv2 / LaMa / FLUX) | **Done** |
-| M1 | Refactor warp code into `reframe/camera.py` + `reframe/render.py` | Next |
-| M2 | Training data: `03_make_dataset.py` (warp forward → back) | |
+| M1 | Refactor warp code into `reframe/camera.py` + `reframe/render.py` | **Done** |
+| M2 | Training data: `03_make_dataset.py` (warp forward → back) | Next |
 | M3 | Train + evaluate the inpainting network against the baselines | |
 | M4 | Layered pipeline: subject mask, FLUX background fill, background depth, `meta.json` | |
 | M5 | Web viewer with static layers: drag to orbit, no backend | |

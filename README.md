@@ -19,6 +19,9 @@ pip install torch torchvision
 
 # 3. Install the shared requirements
 pip install -r requirements.txt
+
+# 4. Install the shared reframe code so the scripts can import it
+pip install -e .
 ```
 
 The CUDA build needs an up-to-date NVIDIA driver. If `cu132` doesn't work for your GPU, get the right command from the selector at https://pytorch.org/get-started/locally/.
@@ -37,6 +40,9 @@ pip install torch torchvision
 
 # 3. Install the shared requirements
 pip install -r requirements.txt
+
+# 4. Install the shared reframe code so the scripts can import it
+pip install -e .
 ```
 
 ### Check it worked
@@ -68,7 +74,7 @@ Supported formats are `.jpg`, `.jpeg` and `.png`.
 python scripts/01_depth.py
 ```
 
-This runs every photo in `data/photos/` through Depth Anything V2 (Small). For each one it saves `outputs/<name>_depth.png` (a viewable depth map) and `outputs/<name>_depth.npy` (the raw values used by the next step). The model downloads automatically the first time.
+This runs every photo in `data/photos/` through Depth Anything V2 (Small). For each one it saves `outputs/depth/<name>_depth.png` (a viewable depth map) and `outputs/depth/<name>_depth.npy` (the raw values used by the next step). The model downloads automatically the first time.
 
 ### 3. Warp to a new viewpoint
 
@@ -76,4 +82,15 @@ This runs every photo in `data/photos/` through Depth Anything V2 (Small). For e
 python scripts/02_warp.py
 ```
 
-This moves the camera sideways using the depth map and shows the original image, the shifted image and a mask of the holes left behind. It currently uses `data/photos/room_01.png`. To use a different photo, change `name` at the top of the script; it must be a `.png` that you've already run step 2 on.
+This orbits the camera around the subject using the depth map, then shows the original image, the orbited view, the holes left behind (raw and cleaned up) and the holes filled with OpenCV's inpainting. The settings are at the top of the script: `name` picks the photo (it must be a `.png` that you've already run step 2 on), and `orbit_deg` sets how far to orbit (negative = left). Small angles, around ±10°, look best.
+
+## Code layout
+
+- `reframe/` holds the shared code: functions only, imported by the scripts.
+  - `images.py`: load photos
+  - `depth.py`: load depth maps and turn them into distances
+  - `camera.py`: pixels to 3D points, orbiting, 3D points back to pixels
+  - `render.py`: draw moved points with a z-buffer, clean up hole masks
+- `scripts/` holds the steps you run, in order.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the overall plan.

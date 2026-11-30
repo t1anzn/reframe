@@ -1,8 +1,10 @@
 from pathlib import Path
 import torch
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 from transformers import pipeline
+
+from reframe.images import load_image
 
 # Pick the best available device: NVIDIA GPU, Apple GPU (MPS) or CPU
 if torch.cuda.is_available():
@@ -20,8 +22,8 @@ depth_model = pipeline(
     device=device,
 )
 # Create the output directory if it doesn't exist
-out_dir = Path("outputs") 
-out_dir.mkdir(exist_ok=True) 
+out_dir = Path("outputs/depth")
+out_dir.mkdir(parents=True, exist_ok=True)
 
 # Possible image file extensions to process
 extensions = {".jpg", ".jpeg", ".png"}
@@ -30,15 +32,10 @@ for photo in sorted(Path("data/photos").iterdir()):
     if photo.suffix.lower() not in extensions:
         continue # Skips invalid file extensions
 
-    image = Image.open(photo) # Open the image file
+    # Load the photo the same way every script does (fix rotation, RGB, longest side at most 1024)
+    image = Image.fromarray(load_image(photo))
+    result = depth_model(image) # Depth Anything
 
-    # Depth Anything 
-    image = ImageOps.exif_transpose(image).convert("RGB") # Correct orientation and convert to RGB (3 channels) for consistency
-    image.thumbnail((1024, 1024)) # Resize the image to a maximum of 1024x1024 pixels while maintaining aspect ratio
-    result = depth_model(image)
-
-    result["depth"].save(out_dir / f"{photo.stem}_depth.png") # Save the depth map as a PNG file in the output directory as "{original_filename}_depth.png"
-    np.save(out_dir / f"{photo.stem}_depth.npy", result["predicted_depth"].squeeze().cpu().numpy()) # Save the predicted depth as a NumPy array in the output directory as "{original_filename}_depth.npy"
-    print(f"Depth map saved for {photo.name} as {photo.stem}_depth.png") 
-
-    
+    result["depth"].save(out_dir / f"{photo.stem}_depth.png") # Save the depth map as a viewable PNG: "{original_filename}_depth.png"
+    np.save(out_dir / f"{photo.stem}_depth.npy", result["predicted_depth"].squeeze().cpu().numpy()) # Save the raw predicted depth for the next steps: "{original_filename}_depth.npy"
+    print(f"Depth map saved for {photo.name} as {photo.stem}_depth.png")
